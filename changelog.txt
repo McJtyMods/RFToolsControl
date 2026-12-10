@@ -1,3 +1,6 @@
+26.1.2-9.0.4-fabric:
+- Added Reliable Recipe Viewer crafting recipe transfer to the Workbench
+
 26.1.2-9.0.3-fabric:
 - Recursive crafting orders now stop retrying when a required subcraft fails.
 
