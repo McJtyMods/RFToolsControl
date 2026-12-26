@@ -1,22 +1,27 @@
 package mcjty.rftoolscontrol.modules.programmer.network;
 
+import mcjty.lib.container.GenericContainer;
 import mcjty.rftoolscontrol.RFToolsControl;
+import mcjty.rftoolscontrol.modules.processor.logic.grid.ProgramCardInstance;
+import mcjty.rftoolscontrol.modules.processor.logic.registry.Opcodes;
+import mcjty.rftoolscontrol.modules.programmer.ProgrammerModule;
 import mcjty.rftoolscontrol.modules.programmer.blocks.ProgrammerTileEntity;
+import mcjty.rftoolscontrol.modules.various.VariousModule;
+import mcjty.rftoolscontrol.modules.various.items.ProgramCardItem;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record PacketUpdateNBTItemInventoryProgrammer(BlockPos pos, int slotIndex, ItemStack card) implements CustomPacketPayload {
+
+    private static final int MAX_NAME_LENGTH = 256;
 
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(RFToolsControl.MODID, "updatenbtiteminventoryprogrammer");
     public static final CustomPacketPayload.Type<PacketUpdateNBTItemInventoryProgrammer> TYPE = new Type<>(ID);
@@ -32,32 +37,60 @@ public record PacketUpdateNBTItemInventoryProgrammer(BlockPos pos, int slotIndex
         return new PacketUpdateNBTItemInventoryProgrammer(blockPos, slot, card);
     }
 
-    protected boolean isValidBlock(Level world, BlockPos blockPos, BlockEntity tileEntity) {
-        return tileEntity instanceof ProgrammerTileEntity;
-    }
-
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;
     }
 
     public void handle(IPayloadContext ctx) {
-        ctx.enqueueWork(() -> {
-            Level world = ctx.player().getCommandSenderWorld();
-            BlockEntity te = world.getBlockEntity(pos);
-            if (te != null) {
-                if (!isValidBlock(world, pos, te)) {
-                    return;
-                }
-                IItemHandler handler = world.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
-                if (handler != null) {
-                    ItemStack stack = handler.getStackInSlot(slotIndex);
-                    if (stack.getItem() == card.getItem()) {
-                        stack.applyComponents(card.getComponents());
-                    }
-                    te.setChanged();
-                }
+        ctx.enqueueWork(() -> save(ctx.player()));
+    }
+
+    private void save(Player player) {
+        if (slotIndex != ProgrammerTileEntity.SLOT_DUMMY && slotIndex != ProgrammerTileEntity.SLOT_CARD) {
+            return;
+        }
+        // Resolve the target from the open server menu before consulting the world.
+        if (player.level().isClientSide() || player.isSpectator() || !(player.containerMenu instanceof GenericContainer menu)
+                || !(menu.getBe() instanceof ProgrammerTileEntity programmer)
+                || menu.getType() != ProgrammerModule.PROGRAMMER_CONTAINER.get()
+                || !programmer.getBlockPos().equals(pos) || programmer.getLevel() != player.level()
+                || !menu.stillValid(player) || !player.canInteractWithBlock(pos, 0)
+                || !player.level().hasChunkAt(pos) || player.level().getBlockEntity(pos) != programmer) {
+            return;
+        }
+        var items = programmer.getItems();
+        ItemStack existing = items.getStackInSlot(slotIndex);
+        if (existing.isEmpty() || !existing.is(VariousModule.PROGRAM_CARD.get())
+                || card.isEmpty() || !card.is(VariousModule.PROGRAM_CARD.get())) {
+            return;
+        }
+        ProgramCardInstance program = card.get(VariousModule.PROGRAM_CARD_DATA.get());
+        String name = ProgramCardItem.getCardName(card);
+        if (program == null || name.length() > MAX_NAME_LENGTH
+                || program.gridInstances().size() > ProgrammerTileEntity.GRID_WIDTH * ProgrammerTileEntity.GRID_HEIGHT) {
+            return;
+        }
+        for (var entry : program.gridInstances().entrySet()) {
+            var cell = entry.getKey();
+            var instruction = entry.getValue();
+            var opcode = Opcodes.OPCODES.get(instruction.getId());
+            if (cell.x() < 0 || cell.x() >= ProgrammerTileEntity.GRID_WIDTH
+                    || cell.y() < 0 || cell.y() >= ProgrammerTileEntity.GRID_HEIGHT
+                    || opcode == null || instruction.getParameters().size() != opcode.getParameters().size()) {
+                return;
             }
-        });
+        }
+        var ops = player.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        if (ProgramCardInstance.CODEC.encodeStart(ops, program).result().filter(CardDataLimits::accepts).isEmpty()) {
+            return;
+        }
+        ItemStack updated = existing.copy();
+        updated.set(VariousModule.PROGRAM_CARD_DATA.get(), program);
+        ProgramCardItem.setCardName(updated, name);
+        if (!ItemStack.matches(existing, updated)) {
+            items.setStackInSlot(slotIndex, updated);
+            programmer.setChanged();
+        }
     }
 }

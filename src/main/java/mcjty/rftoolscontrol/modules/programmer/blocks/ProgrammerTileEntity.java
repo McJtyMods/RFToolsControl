@@ -32,6 +32,9 @@ import static mcjty.rftoolscontrol.modules.programmer.ProgrammerModule.PROGRAMME
 
 public class ProgrammerTileEntity extends GenericTileEntity {
 
+    public static final int GRID_HEIGHT = 10;
+    public static final int GRID_WIDTH = 11;
+
     public static final int SLOT_CARD = 0;
     public static final int SLOT_DUMMY = 1;
     public static final Lazy<ContainerFactory> CONTAINER_FACTORY = Lazy.of(() -> new ContainerFactory(2)
