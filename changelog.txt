@@ -1,3 +1,6 @@
+26.1.2-9.0.3:
+- Fixed a multiplayer security issue when editing Program Cards.
+
 26.1.2-9.0.2:
 - Recursive crafting orders now stop retrying when a required subcraft fails.
 
