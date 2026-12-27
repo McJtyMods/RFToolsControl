@@ -62,8 +62,8 @@ public class GuiProgrammer extends GenericGuiContainer<ProgrammerTileEntity, Gen
     public static final int WIDTH = 256;
     public static final int HEIGHT = 236;
 
-    public static final int GRID_HEIGHT = 10;
-    public static final int GRID_WIDTH = 11;
+    public static final int GRID_HEIGHT = ProgrammerTileEntity.GRID_HEIGHT;
+    public static final int GRID_WIDTH = ProgrammerTileEntity.GRID_WIDTH;
 
     public static final int ICONSIZE = 20;
 
